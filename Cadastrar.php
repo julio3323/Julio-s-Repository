@@ -1,38 +1,49 @@
 <?php
-	include "conexao.php";
+// Cadastrar.php — recebe nome, email e senha do app e grava no banco
+// Responde sempre em JSON no formato que a classe Resposta.java espera:
+// { "status": "sucesso"|"erro", "mensagem": "...", "id": numero }
 
-	header('Content-Type: Application/json');
+header('Content-Type: application/json; charset=utf-8');
 
-	$nome = $_POST['nome'];
-	$email = $_POST['email'];
-	$senha = $_POST['senha'];
+require 'conexao.php';
 
-	if(isset($ocon) && $ocon){
+// Campos enviados pelo app via Retrofit (POST, formato de formulário)
+$nome  = $_POST['nome']  ?? '';
+$email = $_POST['email'] ?? '';
+$senha = $_POST['senha'] ?? '';
 
-        if(filter_var($email, FILTER_VALIDATE_EMAIL)){
-            
-            $verificar = "SELECT * FROM tblogin WHERE email = '$email'";
+// Validação no servidor (defesa em profundidade, além da que o app já faz)
+if ($nome === '' || $email === '' || $senha === '') {
+    echo json_encode(['status' => 'erro', 'mensagem' => 'Preencha todos os campos!']);
+    exit;
+}
 
-            if(mysqli_num_rows(mysqli_query($ocon, $verificar)) == 0){
+try {
+    // 1) Verifica se o e-mail já foi cadastrado
+    $busca = $pdo->prepare('SELECT id FROM usuarios WHERE email = ?');
+    $busca->execute([$email]);
 
-            $cadastrar = "INSERT INTO tblogin(nome, email, senha) VALUES('$nome','$email','$senha')";
-
-                if(mysqli_query($ocon, $cadastrar)){
-                    $resposta["status"] = "sucesso";
-                    $resposta["mensagem"] = "Cadastro bem sucedido";
-                    echo json_encode($resposta);
-                }
-            }
-            else{
-                $resposta["status"] = "erro";
-                $resposta["mensagem"] = "Email já cadastrado";
-                echo json_encode($resposta);
-            }
-        }
-        else{
-            $resposta["status"] = "erro";
-            $resposta["mensagem"] = "Email inválido";
-            echo json_encode($resposta);
-        }
+    if ($busca->fetch()) {
+        echo json_encode(['status' => 'erro', 'mensagem' => 'E-mail já cadastrado!']);
+        exit;
     }
-?>
+
+    // 2) Criptografa a senha — NUNCA salvar senha em texto puro
+    $hash = password_hash($senha, PASSWORD_DEFAULT);
+
+    // 3) Insere o novo usuário
+    $insere = $pdo->prepare('INSERT INTO usuarios (nome, email, senha) VALUES (?, ?, ?)');
+    $insere->execute([$nome, $email, $hash]);
+
+    echo json_encode(
+        [
+            'status'   => 'sucesso',
+            'mensagem' => 'Usuário cadastrado com sucesso!',
+            'id'       => (int) $pdo->lastInsertId()
+        ],
+        JSON_UNESCAPED_UNICODE
+    );
+
+} catch (Exception $e) {
+    echo json_encode(['status' => 'erro', 'mensagem' => 'Erro no servidor: ' . $e->getMessage()]);
+}

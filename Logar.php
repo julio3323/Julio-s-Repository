@@ -1,25 +1,40 @@
 <?php
-	include "conexao.php";
+// Logar.php — valida e-mail e senha e devolve o id do usuário logado
+// Responde sempre em JSON no formato que a classe Resposta.java espera:
+// { "status": "sucesso"|"erro", "mensagem": "...", "id": numero }
 
-	header('Content-Type: Application/json');
+header('Content-Type: application/json; charset=utf-8');
 
-	$email = $_POST['email'];
-	$senha = $_POST['senha'];
+require 'conexao.php';
 
-	$resposta = array();
+$email = $_POST['email'] ?? '';
+$senha = $_POST['senha'] ?? '';
 
-	$verificar = "SELECT * FROM tblogin WHERE email = '$email' AND senha = '$senha'";
+if ($email === '' || $senha === '') {
+    echo json_encode(['status' => 'erro', 'mensagem' => 'Preencha todos os campos!']);
+    exit;
+}
 
-    if(isset($ocon) && $ocon){
-        if(mysqli_num_rows(mysqli_query($ocon, $verificar)) > 0){
-            $resposta["status"] = "sucesso";
-            $resposta["mensagem"] = "Login bem sucedido";
-            echo json_encode($resposta);
-        }
-        else{
-            $resposta["status"] = "erro";
-            $resposta["mensagem"] = "Email ou senha estão errados, tente novamente";
-            echo json_encode($resposta);
-        }
+try {
+    // Busca o usuário pelo e-mail (prepared statement = proteção contra SQL Injection)
+    $busca = $pdo->prepare('SELECT id, senha FROM usuarios WHERE email = ?');
+    $busca->execute([$email]);
+    $usuario = $busca->fetch();
+
+    // password_verify compara a senha digitada com o hash salvo no cadastro
+    if ($usuario && password_verify($senha, $usuario['senha'])) {
+        echo json_encode(
+            [
+                'status'   => 'sucesso',
+                'mensagem' => 'Login realizado com sucesso!',
+                'id'       => (int) $usuario['id']
+            ],
+            JSON_UNESCAPED_UNICODE
+        );
+    } else {
+        echo json_encode(['status' => 'erro', 'mensagem' => 'E-mail ou senha inválidos!']);
     }
-?>
+
+} catch (Exception $e) {
+    echo json_encode(['status' => 'erro', 'mensagem' => 'Erro no servidor: ' . $e->getMessage()]);
+}
